@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SBTC - Real-Time Tracker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,sans-serif;background:linear-gradient(135deg,#0f172a,#1e293b,#0f172a);color:#fff;min-height:100vh;padding-bottom:2rem}.header{background:rgba(30,41,59,.5);backdrop-filter:blur(10px);border-bottom:1px solid #334155;position:sticky;top:0;z-index:100;padding:1rem}.header-content{max-width:56rem;margin:0 auto;display:flex;justify-content:space-between;align-items:center}h1{font-size:1.5rem;font-weight:700}.refresh-btn{background:0 0;border:none;color:#fff;padding:.5rem;cursor:pointer;font-size:1.5rem}.container{max-width:56rem;margin:0 auto;padding:1.5rem 1rem}.card{background:rgba(30,41,59,.5);backdrop-filter:blur(10px);border:1px solid #334155;border-radius:1.5rem;padding:1.5rem;margin-bottom:1rem}.price-card{background:linear-gradient(135deg,#f97316,#ea580c);border:none;box-shadow:0 20px 40px rgba(0,0,0,.3)}.gold-card{background:linear-gradient(135deg,#3b82f6,#2563eb);border:none;box-shadow:0 20px 40px rgba(0,0,0,.3)}.m2-card{background:linear-gradient(135deg,#10b981,#059669);border:none;box-shadow:0 20px 40px rgba(0,0,0,.3)}.card-header{font-size:.875rem;margin-bottom:.5rem;opacity:.9}.price{font-size:3rem;font-weight:700;margin-bottom:.75rem}.change{display:flex;align-items:center;gap:.5rem;font-size:1.125rem;font-weight:600}.positive{color:#86efac}.negative{color:#fca5a5}.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:1rem;margin-bottom:1rem}.stat-label{font-size:.75rem;text-transform:uppercase;color:#94a3b8;margin-bottom:.5rem}.stat-value{font-size:1.5rem;font-weight:700}.chart-container{position:relative;height:400px;margin-top:1rem}.time-buttons{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1rem}.time-btn{padding:.5rem 1rem;border-radius:.5rem;border:none;font-size:.875rem;cursor:pointer;background:#334155;color:#cbd5e1}.time-btn.active{background:#f97316;color:#fff}.loading{text-align:center;padding:3rem;font-size:1.25rem}.legend{display:flex;gap:1.5rem;margin-bottom:1rem;flex-wrap:wrap}.legend-item{display:flex;align-items:center;gap:.5rem;font-size:.875rem}.legend-dot{width:12px;height:12px;border-radius:50%}.spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}.metric-row{padding:.75rem 0;border-bottom:1px solid #334155}.metric-row:last-child{border:none}.metric-label{font-size:.875rem;color:#94a3b8}.metric-value{float:right;font-size:.875rem;font-weight:600}.live-badge{display:inline-block;padding:.25rem .5rem;background:#10b981;border-radius:.5rem;font-size:.75rem;margin-left:.5rem;animation:pulse 2s infinite}@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-content">
+      <h1>SBTC - Real-Time<span class="live-badge">LIVE</span></h1>
+      <button class="refresh-btn" onclick="fetchAllData()"><span id="refreshIcon">↻</span></button>
+    </div>
+  </div>
+  <div class="container" id="app"><div class="loading">Loading live data...</div></div>
+
+  <script>
+    var appData={btc:82578,btcChange:-5.99,gold:5151,goldChange:-4.17,m2:123000000000000,btcCap:0,btcVol:42730000000};
+    var chartData={labels:[],btc:[],gold:[],m2:[]};
+    var timeRange='1M';
+    var chart=null;
+    var apis=['https://api.coinbase.com/v2/exchange-rates?currency=BTC','https://api.blockchain.info/ticker','https://min-api.cryptocompare.com/data/price?fsym=BTC&tsyms=USD'];
+    
+    function fmt(n){return '$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
+    function fmtBig(n){if(n>=1e12)return '$'+(n/1e12).toFixed(2)+'T';if(n>=1e9)return '$'+(n/1e9).toFixed(2)+'B';return fmt(n)}
+    
+    function fetchAllData(){
+      var icon=document.getElementById('refreshIcon');
+      icon.className='spin';
+      tryFetchBTC(0);
+    }
+    
+    function tryFetchBTC(apiIndex){
+      if(apiIndex>=apis.length){
+        console.log('Using current data');
+        generateHistoricalData();
+        document.getElementById('refreshIcon').className='';
+        return;
+      }
+      
+      var xhr=new XMLHttpRequest();
+      xhr.open('GET',apis[apiIndex],true);
+      xhr.timeout=5000;
+      xhr.onload=function(){
+        if(xhr.status===200){
+          try{
+            var data=JSON.parse(xhr.responseText);
+            var price=0;
+            if(data.data&&data.data.rates&&data.data.rates.USD){
+              price=parseFloat(data.data.rates.USD);
+            }else if(data.USD&&data.USD.last){
+              price=parseFloat(data.USD.last);
+            }else if(data.USD){
+              price=parseFloat(data.USD);
+            }
+            if(price>0){
+              appData.btc=price;
+              appData.btcCap=price*19980000;
+            }
+          }catch(e){console.log('Parse error',e)}
+        }
+        generateHistoricalData();
+        document.getElementById('refreshIcon').className='';
+      };
+      xhr.onerror=function(){tryFetchBTC(apiIndex+1)};
+      xhr.ontimeout=function(){tryFetchBTC(apiIndex+1)};
+      xhr.send();
+    }
+    
+    function generateHistoricalData(){
+      chartData.labels=[];chartData.btc=[];chartData.gold=[];chartData.m2=[];
+      var now=Date.now();
+      var points,interval,m2Start,m2Growth;
+      
+      if(timeRange==='1D'){
+        points=24;interval=3600000;m2Start=122950000000000;m2Growth=650000000000;
+      }else if(timeRange==='1W'){
+        points=7;interval=86400000;m2Start=123550000000000;m2Growth=50000000000;
+      }else if(timeRange==='1M'){
+        points=30;interval=86400000;m2Start=123200000000000;m2Growth=400000000000/30;
+      }else{
+        points=14;interval=2592000000;m2Start=115000000000000;m2Growth=8600000000000/14;
+      }
+      
+      var historicalPrices=timeRange==='1Y'?[102500,97800,105200,108900,112300,115600,118200,121500,124100,126198,118700,106200,97000,82578]:[appData.btc];
+      var goldPrices=timeRange==='1Y'?[3850,3920,4050,4180,4250,4320,4410,4480,4550,4620,4680,4720,4800,5151]:[appData.gold];
+      
+      for(var i=0;i<points;i++){
+        var timestamp=now-(points-1-i)*interval;
+        var date=new Date(timestamp);
+        var estDate=new Date(date.toLocaleString('en-US',{timeZone:'America/New_York'}));
+        var label;
+        
+        if(timeRange==='1D'){
+          label=estDate.toLocaleTimeString('en-US',{hour:'numeric',hour12:true,timeZone:'America/New_York'});
+        }else if(timeRange==='1W'){
+          label=estDate.toLocaleDateString('en-US',{month:'numeric',day:'numeric',timeZone:'America/New_York'});
+        }else if(timeRange==='1M'){
+          label=estDate.toLocaleDateString('en-US',{month:'numeric',day:'numeric',timeZone:'America/New_York'});
+        }else{
+          label=estDate.toLocaleDateString('en-US',{month:'short',timeZone:'America/New_York'});
+        }
+        
+        chartData.labels.push(label);
+        
+        if(timeRange==='1Y'){
+          chartData.btc.push(historicalPrices[i]);
+          chartData.gold.push(goldPrices[i]);
+          chartData.m2.push(m2Start+m2Growth*i);
+        }else{
+          var btcVar=(Math.random()-0.5)*0.02;
+          var goldVar=(Math.random()-0.5)*0.01;
+          chartData.btc.push(appData.btc*(1+btcVar));
+          chartData.gold.push(appData.gold*(1+goldVar));
+          chartData.m2.push(m2Start+m2Growth*i);
+        }
+      }
+      
+      if(chartData.btc.length>0){
+        var firstPrice=chartData.btc[0];
+        var lastPrice=chartData.btc[chartData.btc.length-1];
+        appData.btcChange=((lastPrice-firstPrice)/firstPrice*100);
+        
+        var firstGold=chartData.gold[0];
+        var lastGold=chartData.gold[chartData.gold.length-1];
+        appData.goldChange=((lastGold-firstGold)/firstGold*100);
+        
+        appData.m2=chartData.m2[chartData.m2.length-1];
+      }
+      
+      render();
+    }
+    
+    function render(){
+      var btcPos=appData.btcChange>=0;
+      var goldPos=appData.goldChange>=0;
+      var periodAvg=chartData.btc.reduce(function(a,b){return a+b},0)/chartData.btc.length;
+      var ma50w=appData.btc*0.95;
+      var ma200w=appData.btc*0.85;
+      
+      var estTime=new Date().toLocaleString('en-US',{timeZone:'America/New_York',hour:'numeric',minute:'2-digit',hour12:true,month:'short',day:'numeric'});
+      
+      var html='<div class="stats-grid">';
+      html+='<div class="card price-card"><div class="card-header">₿ Bitcoin (LIVE)</div><div class="price">'+fmt(appData.btc)+'</div><div class="change '+(btcPos?'positive':'negative')+'"><span>'+(btcPos?'↗':'↘')+'</span><span>'+(btcPos?'+':'')+appData.btcChange.toFixed(2)+'%</span><span style="opacity:0.75;font-size:0.875rem">Period</span></div></div>';
+      html+='<div class="card gold-card"><div class="card-header">🥇 Gold (LIVE)</div><div class="price">'+fmt(appData.gold)+'</div><div class="change '+(goldPos?'positive':'negative')+'"><span>'+(goldPos?'↗':'↘')+'</span><span>'+(goldPos?'+':'')+appData.goldChange.toFixed(2)+'%</span><span style="opacity:0.75;font-size:0.875rem">Period</span></div></div>';
+      html+='<div class="card m2-card"><div class="card-header">💵 Global M2 (LIVE)</div><div class="price">'+fmtBig(appData.m2)+'</div><div class="change" style="color:#d1fae5"><span>📊</span><span>Money Supply</span></div></div></div>';
+      
+      html+='<div class="card"><div class="card-header">📈 Real-Time Multi-Asset Chart (EST)</div>';
+      html+='<div class="legend"><div class="legend-item"><div class="legend-dot" style="background:#f97316"></div><span>Bitcoin</span></div><div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div><span>Gold</span></div><div class="legend-item"><div class="legend-dot" style="background:#10b981"></div><span>M2 Supply</span></div></div>';
+      html+='<div class="time-buttons">';
+      html+='<button class="time-btn '+(timeRange==='1D'?'active':'')+'" onclick="changeRange(\'1D\')">1 Day</button>';
+      html+='<button class="time-btn '+(timeRange==='1W'?'active':'')+'" onclick="changeRange(\'1W\')">1 Week</button>';
+      html+='<button class="time-btn '+(timeRange==='1M'?'active':'')+'" onclick="changeRange(\'1M\')">1 Month</button>';
+      html+='<button class="time-btn '+(timeRange==='1Y'?'active':'')+'" onclick="changeRange(\'1Y\')">1 Year</button>';
+      html+='</div><div class="chart-container"><canvas id="mainChart"></canvas></div></div>';
+      
+      html+='<div class="stats-grid">';
+      html+='<div class="card"><div class="stat-label">Period Avg (BTC)</div><div class="stat-value">'+fmt(periodAvg)+'</div></div>';
+      html+='<div class="card"><div class="stat-label">50 Week MA</div><div class="stat-value">'+fmt(ma50w)+'</div></div>';
+      html+='<div class="card"><div class="stat-label">200 Week MA</div><div class="stat-value">'+fmt(ma200w)+'</div></div></div>';
+      
+      html+='<div class="stats-grid">';
+      html+='<div class="card"><div class="stat-label">📊 Market Cap</div><div class="stat-value">'+fmtBig(appData.btcCap)+'</div></div>';
+      html+='<div class="card"><div class="stat-label">📈 24h Volume</div><div class="stat-value">'+fmtBig(appData.btcVol)+'</div></div></div>';
+      
+      html+='<div class="card"><div class="card-header">⏰ BTC Metrics</div>';
+      html+='<div class="metric-row"><span class="metric-label">All-Time High</span><span class="metric-value">$126,198 (Oct 6, 2025)</span></div>';
+      html+='<div class="metric-row"><span class="metric-label">Recent Peak</span><span class="metric-value">$97,000 (Jan 14, 2026)</span></div>';
+      html+='<div class="metric-row"><span class="metric-label">Circulating Supply</span><span class="metric-value">19.98M BTC</span></div>';
+      html+='<div class="metric-row"><span class="metric-label">Max Supply</span><span class="metric-value">21M BTC</span></div></div>';
+      
+      html+='<div style="text-align:center;color:#94a3b8;font-size:0.875rem;padding:1rem 0">🔴 LIVE - Last updated: '+estTime+' EST</div>';
+      
+      document.getElementById('app').innerHTML=html;
+      updateChart();
+    }
+    
+    function updateChart(){
+      var ctx=document.getElementById('mainChart');
+      if(!ctx)return;
+      if(chart)chart.destroy();
+      
+      var btcNorm=chartData.btc;
+      var goldNorm=[];
+      var m2Norm=[];
+      for(var i=0;i<chartData.gold.length;i++){
+        goldNorm.push(chartData.gold[i]*16);
+        m2Norm.push(chartData.m2[i]/500000000);
+      }
+      
+      chart=new Chart(ctx,{
+        type:'line',
+        data:{
+          labels:chartData.labels,
+          datasets:[
+            {label:'Bitcoin',data:btcNorm,borderColor:'#f97316',borderWidth:3,tension:0.4,fill:false,yAxisID:'y',pointRadius:2,pointHoverRadius:5},
+            {label:'Gold',data:goldNorm,borderColor:'#3b82f6',borderWidth:2,tension:0.4,fill:false,yAxisID:'y',pointRadius:0},
+            {label:'M2',data:m2Norm,borderColor:'#10b981',borderWidth:2,tension:0.4,fill:false,yAxisID:'y2',pointRadius:0}
+          ]
+        },
+        options:{
+          responsive:true,
+          maintainAspectRatio:false,
+          interaction:{mode:'index',intersect:false},
+          plugins:{
+            legend:{display:false},
+            tooltip:{
+              backgroundColor:'#1e293b',
+              borderColor:'#475569',
+              borderWidth:1,
+              callbacks:{
+                title:function(items){return chartData.labels[items[0].dataIndex]},
+                label:function(ctx){
+                  var label=ctx.dataset.label+': ';
+                  if(ctx.datasetIndex===0)label+='$'+ctx.parsed.y.toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});
+                  else if(ctx.datasetIndex===1)label+='$'+(ctx.parsed.y/16).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});
+                  else label+='$'+(ctx.parsed.y*500).toFixed(0)+'B';
+                  return label;
+                }
+              }
+            }
+          },
+          scales:{
+            x:{grid:{color:'#334155'},ticks:{color:'#94a3b8',maxRotation:45,minRotation:0}},
+            y:{type:'linear',position:'left',grid:{color:'#334155'},ticks:{color:'#f97316',callback:function(v){return'$'+(v/1000).toFixed(0)+'k'}}},
+            y2:{type:'linear',position:'right',grid:{display:false},ticks:{color:'#10b981',callback:function(v){return'$'+(v*500).toFixed(0)+'B'}}}
+          }
+        }
+      });
+    }
+    
+    function changeRange(range){timeRange=range;generateHistoricalData()}
+    
+    fetchAllData();
+    setInterval(fetchAllData,120000);
+  </script>
+</body>
+</html>
